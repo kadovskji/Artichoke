@@ -200,9 +200,8 @@ class Game:
     counter: int = 0
     edit_tasks: set = field(default_factory=set)              # background chat-message rewrites
 
-    inv_since: int = 0                                        # questions (not Skip's) since the last investigation
-    inv_ready: bool = False                                   # a wrong attempt made one available at once
-    inv_notified: bool = False                                # Skip was told one is available
+    inv_progress: int = 0                                     # questions (not Skip's) towards the next investigation
+    inv_credits: int = 0                                      # investigations earned and not used yet
     k_tries: int = 0                                          # K's fake attempts (max 1)
     k_private: bool = False                                   # K answers in private instead of in the group
     q_asker: dict[int, int] = field(default_factory=dict)     # question id -> who asked (Stargate)

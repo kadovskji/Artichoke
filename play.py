@@ -149,8 +149,10 @@ async def _post_question(ctx, g: Game, uid: int, text: str) -> None:
                 reply_markup=_kb_answer(g, q, hide_yes=own))
             q.dm_message_id = copy.message_id
         if uid != g.skip:                       # Skip's own questions don't count
-            g.inv_since += 1
-            await _note_investigation(ctx, g)
+            g.inv_progress += 1
+            if g.inv_progress >= len(g.players):    # one investigation every G questions
+                g.inv_progress = 0
+                await _grant_investigation(ctx, g)
     schedule(ctx, answer_expired, ANSWER_SECONDS, "answer", g.chat_id, data=q.id)
     touch_inactivity(ctx, g)
 
@@ -323,8 +325,7 @@ async def try_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         g.lang, "try_wrong", who=g.name(user.id), text=text, left=g.moves_left(user.id)))
     # Every wrong attempt (K's too, so K can't be told apart) makes an investigation available
     if g.skip is not None and role in (RESEARCHER, PATIENT):
-        g.inv_ready = True
-        await _note_investigation(ctx, g)
+        await _grant_investigation(ctx, g)
     await check_exhausted(ctx, g)
 
 
@@ -436,18 +437,19 @@ async def _rewrite_messages(ctx, g: Game, entries: list[dict]) -> None:
 
 # ---------------------------------------------------------------- Investigate (Agent Skip)
 def _inv_available(g: Game) -> bool:
-    """Can Agent Skip investigate right now? At most INVESTIGATE_MAX per round, one every
-    G questions (G = players; Skip's own questions don't count); a wrong attempt makes one
-    available at once."""
-    return (g.skip is not None and g.skip_used < INVESTIGATE_MAX
-            and (g.inv_ready or g.inv_since >= len(g.players)))
+    """Can Agent Skip investigate right now? He earns one investigation every G questions
+    (G = players; Skip's own questions don't count) and one at once for every wrong attempt.
+    Unused ones accumulate, but he can make at most INVESTIGATE_MAX per round."""
+    return g.skip is not None and g.skip_used < INVESTIGATE_MAX and g.inv_credits > 0
 
 
-async def _note_investigation(ctx, g: Game) -> None:
-    """Tell Skip (only Skip) when an investigation becomes available."""
-    if g.skip is not None and not g.inv_notified and _inv_available(g):
-        g.inv_notified = True
-        await dm(ctx, g.skip, g, "inv_available", left=INVESTIGATE_MAX - g.skip_used)
+async def _grant_investigation(ctx, g: Game) -> None:
+    """Skip earns an investigation (and, only Skip, is told)."""
+    if g.skip is None or g.skip_used + g.inv_credits >= INVESTIGATE_MAX:
+        return                                  # he could never use more than the maximum
+    g.inv_credits += 1
+    await dm(ctx, g.skip, g, "inv_available", n=g.inv_credits,
+             left=INVESTIGATE_MAX - g.skip_used)
 
 
 async def cb_investigate(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -474,13 +476,11 @@ async def cb_investigate(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None
         await cq.answer(T(lang, "inv_none"), show_alert=True)
         return
     if not _inv_available(g):
-        await cq.answer(T(lang, "inv_wait", n=max(1, len(g.players) - g.inv_since)),
+        await cq.answer(T(lang, "inv_wait", n=max(1, len(g.players) - g.inv_progress)),
                         show_alert=True)
         return
     g.skip_used += 1                            # (also counted as a move in the statistics)
-    g.inv_since = 0
-    g.inv_ready = False
-    g.inv_notified = False
+    g.inv_credits -= 1
     left = INVESTIGATE_MAX - g.skip_used
     if target == g.patient:
         await cq.answer(T(lang, "inv_found"), show_alert=True)
