@@ -65,7 +65,9 @@ def _role_message(g: Game, uid: int) -> tuple[str, dict]:
         return "dm_researcher_a", {"k": k, "moves": g.moves}
     teams = ", ".join(g.team_names)
     if role == PATIENT:
-        return "dm_patient_s", {"teams": teams, "skip": g.name(g.skip)}
+        return "dm_patient_s", {"teams": teams, "skip": g.name(g.skip),
+                                "where": T(g.lang, "k_where_private" if g.k_private
+                                           else "k_where_group")}
     if role == SKIP:
         return "dm_skip", {"moves": g.moves}
     return "dm_researcher_s", {"team": g.team[uid], "teams": teams, "moves": g.moves}
@@ -86,6 +88,7 @@ async def start_round(ctx, g: Game) -> None:
         g.vote_enabled = g.dra_possible and cfg["dravote"] == "on"
         _assign_artichoke(g, ids)
     else:
+        g.k_private = db.get_settings(g.chat_id)["kanswer"] == "private"
         layout = stargate_layout(n, g.teams_count)
         if layout is None:                      # should have been caught in the lobby
             hint = ", ".join(map(str, valid_totals(g.teams_count, n + 1)))

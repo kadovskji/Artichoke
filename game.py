@@ -27,7 +27,7 @@ TEAM_NAMES = ("Grill Flame", "Center Lane", "Sun Streak", "Gondola Wish")
 TEAM_COUNTS = (2, 3, 4)
 SECRET_MAX_TRIES = 3            # private identity guesses of Skip / Dr. A
 SECRET_COOLDOWN = 30            # seconds between two of them
-SKIP_MAX_TRIES = 2              # Stargate: arrests Agent Skip can hold at once
+INVESTIGATE_MAX = 3             # Stargate: investigations Agent Skip can make per round
 
 DR_A_MIN_PLAYERS = 5            # Artichoke: Dr. A and the final vote need this many players
 DR_A_PRESENCE = {"never": 0.0, "30": 0.3, "50": 0.5, "70": 0.7, "always": 1.0}  # /settings
@@ -45,7 +45,7 @@ CHOICE_SECONDS = 120        # K must pick an identity
 ANSWER_SECONDS = 300        # K must answer a question
 INACTIVITY_SECONDS = 600    # the round ends after this much inactivity
 VOTE_SECONDS = 90           # Dr. A vote
-FINAL_SECONDS = 90          # Stargate: Agent Skip's last chance to arrest K after the round is over
+FINAL_SECONDS = 60          # Stargate: Agent Skip's last chance to investigate after the round is over
 WAIT_MAX_MINUTES = 10       # max extension per /wait
 HOLD_MAX_MINUTES = 10       # max length of a single /hold
 HOLD_TOTAL_SECONDS = 1800   # max total pause time per round
@@ -64,7 +64,7 @@ class Phase(Enum):
     PREDICT = auto()    # Artichoke: Dr. A writes his predictions (same wait in every round)
     PLAYING = auto()
     VOTING = auto()     # Artichoke: vote to unmask Dr. A
-    FINAL = auto()      # Stargate: round over, Agent Skip may still arrest K
+    FINAL = auto()      # Stargate: round over, Agent Skip may still investigate
 
 
 # ---------------------------------------------------------------- rules helpers
@@ -200,8 +200,13 @@ class Game:
     counter: int = 0
     edit_tasks: set = field(default_factory=set)              # background chat-message rewrites
 
-    skip_tries: int = 0                                       # arrests Skip holds right now
-    skip_play_used: int = 0                                   # arrests used while playing (max 1)
+    inv_since: int = 0                                        # questions (not Skip's) since the last investigation
+    inv_ready: bool = False                                   # a wrong attempt made one available at once
+    inv_notified: bool = False                                # Skip was told one is available
+    k_tries: int = 0                                          # K's fake attempts (max 1)
+    k_private: bool = False                                   # K answers in private instead of in the group
+    q_asker: dict[int, int] = field(default_factory=dict)     # question id -> who asked (Stargate)
+    q_msgs: dict[int, int] = field(default_factory=dict)      # question id -> group message (Stargate)
     secret_tries: int = 0                                     # private guesses made by Skip / Dr. A
     secret_last: float = 0.0                                  # time of the last one
     flipped: bool = False                                     # Skip / Dr. A guessed: past answers reversed

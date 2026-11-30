@@ -60,9 +60,7 @@ COMMANDS = [
     ("ask", "Ask a yes/no question", "Fai una domanda sì/no"),
     ("asknext", "Queue a question for after the current one", "Metti in coda una domanda"),
     ("try", "Try to name the identity", "Prova a indovinare l'identità"),
-    ("arrest", "Stargate: Agent Skip arrests K", "Stargate: l'agente Skip arresta K"),
     ("summary", "Questions and answers so far", "Domande e risposte finora"),
-    ("moves", "Your moves left", "Le tue mosse rimaste"),
     ("rules", "Get the rules in private", "Ricevi le regole in privato"),
     ("stats", "Group statistics", "Statistiche del gruppo"),
     ("mystats", "Your statistics", "Le tue statistiche"),
@@ -132,9 +130,7 @@ def main() -> None:
     command("ask", play.ask)
     command("asknext", play.asknext)
     command("try", play.try_cmd)
-    command("arrest", play.arrest)
     command("summary", play.summary)
-    command("moves", play.moves)
     command("settings", settings.settings)
     command("rules", rules.rules)
     command("stats", stats.stats)
@@ -148,7 +144,7 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(lobby.cb_moves, pattern=r"^n:"))
     app.add_handler(CallbackQueryHandler(play.cb_answer, pattern=r"^a:"))
     app.add_handler(CallbackQueryHandler(play.cb_vote, pattern=r"^v:"))
-    app.add_handler(CallbackQueryHandler(play.cb_arrest, pattern=r"^k:"))
+    app.add_handler(CallbackQueryHandler(play.cb_investigate, pattern=r"^i:"))
     app.add_handler(CallbackQueryHandler(settings.cb_settings, pattern=r"^s:"))
     app.add_handler(CallbackQueryHandler(admin.cb_admin, pattern=r"^ad:"))
 

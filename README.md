@@ -64,20 +64,21 @@ Besides Whistleblower K and Agent Skip, the researchers are split into teams of 
 | Role | Who | Goal |
 |:---:|:---:|:---:|
 | 🔬 **Researchers** | in teams | Name the secret identity. The first team to do it wins together with K. |
-| 🧠 **Whistleblower K** | 1 player, **secret** | Hides among the researchers and picks the only identity of the round. K answers every question **in private** (the bot publishes the answer without saying who gave it). To blend in, K also asks questions and makes attempts: K can answer their own questions only with *Don't know*, and K's attempts are always wrong. *Tip:* to avoid being found out right away, K should answer *Don't know* to some valid questions too. K wins with the team that names the identity. |
-| 🕶 **Agent Skip** | 1 player, **known to all** | Find out who Whistleblower K is and arrest them. |
+| 🧠 **Whistleblower K** | 1 player, **secret** | Hides among the researchers and picks the only identity of the round. K answers every question with the **buttons under it** (or in private, a group setting): the buttons are the same under every question and the bot publishes the answer without saying who gave it. To blend in, K also asks questions like the researchers and can answer their own with *No*, *Don't know* or *Rephrase* (never *Yes*). K can make **one** fake attempt (always wrong; any other is ignored). *Tip:* answer *Don't know* to some valid questions too, and ask questions whose answer is *No*. K wins with the team that names the identity. |
+| 🕶 **Agent Skip** | 1 player, **known to all** | Find out who Whistleblower K is by investigating the questions. |
 
-- Everybody (K and Skip too) has the same number of moves, questions and attempts together. *Don't know* and *Rephrase* give the move back, **except on K's own questions**, which always cost a move (K can only answer them with *Don't know* or *Rephrase*). Moves left are **private** in this mode (`/moves`), so that nobody can compare them and spot K; `/summary` doesn't show them.
+- Everybody (K and Skip too) has the same number of moves, questions and attempts together. *Don't know* and *Rephrase* give the move back, for everyone.
 - `/summary` doesn't show the teams.
-- **Agent Skip's arrests:** Skip starts with 0 and gains one every time a player guesses wrong (K's wrong attempts count too, max 2 at a time). `/arrest` lets Skip pick the player they think is K. While the round is on Skip can use **only 1** arrest; the other one is for the end of the round. Wrong arrests are public (the arrested player is not K).
-- **End of the round:** the round ends when a team names the identity, when all researchers are out of moves, or after 10 minutes without activity. If Skip still has arrests, Skip has 90 seconds to use them. The result is announced after that, unless Skip finds K.
+- **Agent Skip's investigations:** under every question there is a 🔎 **Investigate** button that only Skip can press (also on old questions, until the round ends). If the question was asked by K, Skip wins **alone**. Otherwise only Skip learns, privately, that its author is not K: nobody else is told. Skip can investigate at most **3 times** per round, and only **once every G questions**, where G is the number of players (Skip's own questions don't count). When a researcher (or K) makes a wrong attempt, Skip can investigate **again at once**. If Skip presses the button without an investigation available, only Skip is told.
+- **End of the round:** the round ends when a team names the identity, when all researchers are out of moves, or after 10 minutes without activity. If Skip has an investigation available, Skip has 60 seconds to use it before the result is announced.
 - **Skip can also** ask questions, and try the identity **in private** with `/try <name>` (free, it spends no move; max 3 attempts, 30 seconds apart): if Skip guesses it, all the answers given so far are **reversed** (yes ↔ no) in `/summary` and in the group messages. Skip's attempts can never win the round.
 
 **How to win:**
 
 - The first team that names the identity wins together with K.
-- Agent Skip wins **alone** (everyone else loses) by arresting K, even at the end of the round.
-- If nobody names the identity and Skip doesn't find K, nobody wins.
+- Agent Skip wins **alone** (everyone else loses) by investigating a question of K, even in the last 60 seconds.
+- If Skip has used all 3 investigations and nobody names the identity, Skip wins **alone**.
+- If nobody names the identity and Skip still has investigations, nobody wins.
 
 
 ### 🎭 Special variants (optional)
@@ -116,9 +117,7 @@ The variant is shown in the sign-up message and saved with the round. Nothing el
 | `/ask <text>` | Ask a yes/no question (one at a time) |
 | `/asknext <text>` | Queue a question: it is asked as soon as the current one is answered (one per player; alone, it removes yours). It costs a move only when it is asked; if you have none left by then, it is skipped |
 | `/try <name>` | Try to name the identity (Agent Skip: in private chat) |
-| `/arrest` | Stargate, Agent Skip only: arrest the player you think is Whistleblower K |
-| `/summary` | Questions and answers so far, and moves left (Artichoke only; no teams shown) |
-| `/moves` | Your own moves left (in private in Stargate) |
+| `/summary` | Questions and answers so far, and moves left (no teams shown) |
 | `/rules` | Receive the rules in private |
 | `/stats` | Group statistics: top winners, most identities guessed, best player per mode, least caught Dr. A, Dr. A who predicted the most attempts, fastest solve, Skip wins |
 | `/mystats` | Your statistics: wins per mode and per role, most played role, identities guessed, fastest solve, times caught and names predicted as Dr. A (this group, or all groups if used in private) |
@@ -137,6 +136,7 @@ Sign-ups last 5 minutes. `/setlan` no longer exists: the language is now in `/se
 | 🎯 Attempts | Automatic / Chosen by the creator (5, 7, 10, 15, 20) | Automatic |
 | 🧑‍🔬 Dr. A | Never / 30% / 50% / 70% / Always present (5+ players) | 50% |
 | 🗳 Dr. A vote | Off / On (vote to unmask Dr. A when nobody guesses) | Off |
+| 🧠 Stargate: K answers | In the group (buttons under the question) / In private | In the group |
 | 🎭 Special modes | Off / On (enables the Munchausen and Psychosis variants) | Off |
 
 ### Bot administration (`/admin`)

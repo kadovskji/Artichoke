@@ -8,7 +8,7 @@ DB_FILE = os.environ.get("DB_FILE", "artichoke.db")
 LOG = logging.getLogger("artichoke.game")
 
 DEFAULT_SETTINGS = {"lang": "en", "breaks": "on", "attempts": "auto", "dra": "50",
-                    "variants": "off", "dravote": "off"}
+                    "variants": "off", "dravote": "off", "kanswer": "group"}
 ALLOWED_SETTINGS = {
     "lang": ("en", "it"),
     "breaks": ("on", "admins", "off"),      # who can use /hold
@@ -16,6 +16,7 @@ ALLOWED_SETTINGS = {
     "dra": ("never", "30", "50", "70", "always"),   # chance of Dr. A being in a round (5+ players)
     "dravote": ("off", "on"),               # vote on Dr. A when nobody guesses
     "variants": ("off", "on"),              # special (non-random) game variants
+    "kanswer": ("group", "private"),        # Stargate: where K answers the questions
 }
 
 _db = sqlite3.connect(DB_FILE)
@@ -64,6 +65,7 @@ _add_column("chat_settings", "attempts", "TEXT NOT NULL DEFAULT 'auto'")
 _add_column("chat_settings", "dra", "TEXT NOT NULL DEFAULT '50'")
 _add_column("chat_settings", "dravote", "TEXT NOT NULL DEFAULT 'off'")
 _add_column("chat_settings", "variants", "TEXT NOT NULL DEFAULT 'off'")
+_add_column("chat_settings", "kanswer", "TEXT NOT NULL DEFAULT 'group'")
 _add_column("rounds", "variant", "TEXT")
 _add_column("round_players", "solve_moves", "INTEGER")
 _add_column("round_players", "pred_total", "INTEGER")     # Dr. A: names written
@@ -117,11 +119,11 @@ def has_started(uid: int) -> bool:
 
 # ---------------------------------------------------------------- group settings
 def get_settings(chat_id: int) -> dict:
-    rows = query("SELECT lang, breaks, attempts, dra, variants, dravote FROM chat_settings "
+    rows = query("SELECT lang, breaks, attempts, dra, variants, dravote, kanswer FROM chat_settings "
                  "WHERE chat_id = ?", (chat_id,))
     if not rows:
         return dict(DEFAULT_SETTINGS)
-    cfg = dict(zip(("lang", "breaks", "attempts", "dra", "variants", "dravote"), rows[0]))
+    cfg = dict(zip(("lang", "breaks", "attempts", "dra", "variants", "dravote", "kanswer"), rows[0]))
     if cfg["dra"] not in ALLOWED_SETTINGS["dra"]:
         cfg["dra"] = DEFAULT_SETTINGS["dra"]    # e.g. the old "random"
     return cfg

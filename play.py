@@ -1,4 +1,4 @@
-"""Playing phase: questions, attempts, answers, Agent Skip arrests, Dr. A vote, /hold,
+"""Playing phase: questions, attempts, answers, Agent Skip investigations, Dr. A vote, /hold,
 /summary and round endings."""
 import asyncio
 import math
@@ -14,7 +14,7 @@ import db
 import wiki
 from game import (ANSWER_SECONDS, ARTICHOKE, DR_A, FINAL_SECONDS,
                   HOLD_MAX_MINUTES, HOLD_TOTAL_SECONDS, INACTIVITY_SECONDS, PATIENT,
-                  RESEARCHER, SECRET_COOLDOWN, SECRET_MAX_TRIES, SKIP, SKIP_MAX_TRIES, STARGATE, VOTE_SECONDS, Game, Phase,
+                  INVESTIGATE_MAX, RESEARCHER, SECRET_COOLDOWN, SECRET_MAX_TRIES, SKIP, STARGATE, VOTE_SECONDS, Game, Phase,
                   Question, cancel_job, close_game, compact, dm, fmt_duration, games,
                   is_admin, norm, predict_needed, say, schedule, timers, user_game,
                   wiki_langs)
@@ -38,16 +38,28 @@ def identities_text(g: Game) -> str:
 
 
 # ---------------------------------------------------------------- /ask
-def _kb_answer(g: Game, q: Question, only_unknown: bool = False) -> InlineKeyboardMarkup:
+def _btn_invest(g: Game, qid: int) -> InlineKeyboardButton:
+    return InlineKeyboardButton(T(g.lang, "btn_investigate"), callback_data=f"i:{qid}")
+
+
+def _kb_invest(g: Game, qid: int) -> InlineKeyboardMarkup:
+    """Stargate: the button only Agent Skip can use, under every question."""
+    return InlineKeyboardMarkup([[_btn_invest(g, qid)]])
+
+
+def _kb_answer(g: Game, q: Question, hide_yes: bool = False,
+               investigate: bool = False) -> InlineKeyboardMarkup:
     unknown = InlineKeyboardButton(T(g.lang, "btn_unknown"), callback_data=f"a:{q.id}:u")
     rephrase = InlineKeyboardButton(T(g.lang, "btn_rephrase"), callback_data=f"a:{q.id}:r")
-    if only_unknown:                            # K's own question: no yes/no
-        return InlineKeyboardMarkup([[unknown, rephrase]])
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton(T(g.lang, "btn_yes"), callback_data=f"a:{q.id}:y"),
-         InlineKeyboardButton(T(g.lang, "btn_no"), callback_data=f"a:{q.id}:n")],
-        [unknown, rephrase],
-    ])
+    no = InlineKeyboardButton(T(g.lang, "btn_no"), callback_data=f"a:{q.id}:n")
+    if hide_yes:                                # K's own question, in private: no "yes"
+        rows = [[no], [unknown, rephrase]]
+    else:
+        rows = [[InlineKeyboardButton(T(g.lang, "btn_yes"), callback_data=f"a:{q.id}:y"), no],
+                [unknown, rephrase]]
+    if investigate:
+        rows.append([_btn_invest(g, q.id)])
+    return InlineKeyboardMarkup(rows)
 
 
 def _can_ask(g: Game, role: str | None) -> bool:
@@ -104,7 +116,7 @@ async def ask(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def _post_question(ctx, g: Game, uid: int, text: str) -> None:
     """Publish a question and start waiting for K's answer."""
-    # the move is spent now ("don't know"/"rephrase" give it back, except on K's own questions)
+    # the move is spent now ("don't know" and "rephrase" give it back)
     g.moves_used[uid] = g.moves_used.get(uid, 0) + 1
     g.counter += 1
     q = Question(g.counter, uid, text)
@@ -117,18 +129,28 @@ async def _post_question(ctx, g: Game, uid: int, text: str) -> None:
             reply_markup=_kb_answer(g, q))
         q.message_id = msg.message_id
     else:
-        # Stargate: K is secret, so K answers in private and the bot publishes the answer
+        # Stargate: K is secret. The buttons are under the question in the group (identical for
+        # every question, K's own too) or, as a setting, K gets them in private.
+        markup = _kb_invest(g, q.id) if g.k_private else _kb_answer(g, q, investigate=True)
         msg = await ctx.bot.send_message(
             g.chat_id,
-            T(g.lang, "question_msg_s", who=g.name(uid), text=text))
+            T(g.lang, "question_msg_s", who=g.name(uid), used=g.moves_used[uid],
+              limit=g.moves, text=text),
+            reply_markup=markup)
         q.message_id = msg.message_id
-        own = uid == g.patient
-        copy = await ctx.bot.send_message(
-            g.patient,
-            T(g.lang, "dm_question_own" if own else "dm_question",
-              who=g.name(uid), text=text),
-            reply_markup=_kb_answer(g, q, only_unknown=own))
-        q.dm_message_id = copy.message_id
+        g.q_asker[q.id] = uid
+        g.q_msgs[q.id] = msg.message_id
+        if g.k_private:
+            own = uid == g.patient
+            copy = await ctx.bot.send_message(
+                g.patient,
+                T(g.lang, "dm_question_own" if own else "dm_question",
+                  who=g.name(uid), text=text),
+                reply_markup=_kb_answer(g, q, hide_yes=own))
+            q.dm_message_id = copy.message_id
+        if uid != g.skip:                       # Skip's own questions don't count
+            g.inv_since += 1
+            await _note_investigation(ctx, g)
     schedule(ctx, answer_expired, ANSWER_SECONDS, "answer", g.chat_id, data=q.id)
     touch_inactivity(ctx, g)
 
@@ -183,7 +205,7 @@ async def cb_answer(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     cq = update.callback_query
     _, qid, ans = cq.data.split(":")
     uid = cq.from_user.id
-    # Artichoke: the buttons are in the group. Stargate: they are in K's private chat.
+    # Buttons are in the group (Artichoke; Stargate by default) or in K's private chat.
     g = games.get(cq.message.chat_id) or games.get(user_game.get(uid))
     lang = g.lang if g else _lang(cq.message.chat_id)
     pend = g.pending if g else None
@@ -191,33 +213,38 @@ async def cb_answer(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await cq.answer(T(lang, "answer_stale"), show_alert=True)
         return
     if uid != g.patient:
-        await cq.answer(T(lang, "answer_not_patient", patient=g.name(g.patient)),
-                        show_alert=True)
+        if g.mode == STARGATE:                  # K is secret: the same message for everyone
+            await cq.answer(T(lang, "answer_not_patient_s"), show_alert=True)
+        else:
+            await cq.answer(T(lang, "answer_not_patient", patient=g.name(g.patient)),
+                            show_alert=True)
         return
     if g.paused:
         await cq.answer(T(lang, "game_paused"), show_alert=True)
         return
-    if g.mode == STARGATE and pend.asker == g.patient and ans not in ("u", "r"):
+    if g.mode == STARGATE and pend.asker == g.patient and ans == "y":
         await cq.answer(T(lang, "answer_own_only"), show_alert=True)
         return
 
     cancel_job(ctx, "answer", g.chat_id)
     g.pending = None
-    if ans in ("u", "r") and pend.asker != g.patient:
-        g.moves_used[pend.asker] -= 1           # "don't know"/"rephrase" give the move back,
-                                                # except on K's own questions (always paid)
+    if ans in ("u", "r"):
+        g.moves_used[pend.asker] -= 1           # "don't know" and "rephrase" give the move back
     g.log.append({"no": g.identity_no, "who": g.name(pend.asker), "kind": "ask",
-                  "text": pend.text, "res": ans, "msg": pend.message_id})
+                  "text": pend.text, "res": ans, "msg": pend.message_id, "qid": pend.id})
     await cq.answer()
     result = T(g.lang, f"res_{ans}")
     published = T(g.lang, "answered_msg", who=g.name(pend.asker), text=pend.text, answer=result)
     if g.mode == ARTICHOKE:
         await cq.edit_message_text(published)
+    elif not g.k_private:                       # the answer replaces the question's buttons
+        await cq.edit_message_text(published, reply_markup=_kb_invest(g, pend.id))
     else:
         await cq.edit_message_text(T(g.lang, "dm_question_done", answer=result))
         try:
             await ctx.bot.edit_message_text(published, chat_id=g.chat_id,
-                                            message_id=pend.message_id)
+                                            message_id=pend.message_id,
+                                            reply_markup=_kb_invest(g, pend.id))
         except TelegramError:
             pass
     touch_inactivity(ctx, g)
@@ -262,6 +289,11 @@ async def try_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if g.moves_left(user.id) <= 0:
         await update.message.reply_text(T(g.lang, "no_moves"))
         return
+    if g.mode == STARGATE and role == PATIENT:
+        if g.k_tries >= 1:                      # K may fake only one attempt: ignored silently
+            await dm(ctx, user.id, g, "k_try_ignored")
+            return
+        g.k_tries += 1
     g.moves_used[user.id] = g.moves_used.get(user.id, 0) + 1
 
     no = g.identity_no
@@ -287,18 +319,12 @@ async def try_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await _count_prediction(g, text)
         if games.get(chat.id) is not g or g.phase != Phase.PLAYING or g.identity_no != no:
             return
-    if g.mode == ARTICHOKE:
-        await update.message.reply_text(T(
-            g.lang, "try_wrong", who=g.name(user.id), text=text, left=g.moves_left(user.id)))
-    else:                                       # moves left are private in Stargate
-        await update.message.reply_text(T(g.lang, "try_wrong_s", who=g.name(user.id), text=text))
-    # Every wrong attempt (K's too, so K can't be told apart) gives Agent Skip an arrest
+    await update.message.reply_text(T(
+        g.lang, "try_wrong", who=g.name(user.id), text=text, left=g.moves_left(user.id)))
+    # Every wrong attempt (K's too, so K can't be told apart) makes an investigation available
     if g.skip is not None and role in (RESEARCHER, PATIENT):
-        if g.skip_tries < SKIP_MAX_TRIES:
-            g.skip_tries += 1
-            await dm(ctx, g.skip, g, "skip_gain", n=g.skip_tries)
-        else:
-            await dm(ctx, g.skip, g, "skip_gain_max", n=g.skip_tries)
+        g.inv_ready = True
+        await _note_investigation(ctx, g)
     await check_exhausted(ctx, g)
 
 
@@ -396,7 +422,9 @@ async def _rewrite_messages(ctx, g: Game, entries: list[dict]) -> None:
                  answer=T(g.lang, f"res_{shown_result(e)}"))
         for _ in range(3):
             try:
-                await ctx.bot.edit_message_text(text, chat_id=g.chat_id, message_id=e["msg"])
+                await ctx.bot.edit_message_text(
+                    text, chat_id=g.chat_id, message_id=e["msg"],
+                    reply_markup=_kb_invest(g, e["qid"]) if g.mode == STARGATE else None)
                 break
             except TelegramError as err:
                 wait = getattr(err, "retry_after", None)
@@ -406,81 +434,61 @@ async def _rewrite_messages(ctx, g: Game, entries: list[dict]) -> None:
         await asyncio.sleep(EDIT_DELAY)
 
 
-# ---------------------------------------------------------------- /arrest (Agent Skip)
-def _arrest_problem(g: Game, uid: int) -> str | None:
-    """Why Agent Skip can't arrest right now (an i18n key), or None."""
-    if uid != g.skip:
-        return "arrest_forbidden"
-    if g.skip_tries <= 0:
-        return "arrest_none"
-    if g.phase == Phase.PLAYING and g.skip_play_used >= 1:
-        return "arrest_wait_end"                # the second arrest is for the end
-    return None
+# ---------------------------------------------------------------- Investigate (Agent Skip)
+def _inv_available(g: Game) -> bool:
+    """Can Agent Skip investigate right now? At most INVESTIGATE_MAX per round, one every
+    G questions (G = players; Skip's own questions don't count); a wrong attempt makes one
+    available at once."""
+    return (g.skip is not None and g.skip_used < INVESTIGATE_MAX
+            and (g.inv_ready or g.inv_since >= len(g.players)))
 
 
-def _kb_arrest(g: Game) -> InlineKeyboardMarkup:
-    buttons = [InlineKeyboardButton(g.name(u)[:20], callback_data=f"k:{u}")
-               for u in g.players if u != g.skip]
-    return InlineKeyboardMarkup([buttons[i:i + 2] for i in range(0, len(buttons), 2)])
+async def _note_investigation(ctx, g: Game) -> None:
+    """Tell Skip (only Skip) when an investigation becomes available."""
+    if g.skip is not None and not g.inv_notified and _inv_available(g):
+        g.inv_notified = True
+        await dm(ctx, g.skip, g, "inv_available", left=INVESTIGATE_MAX - g.skip_used)
 
 
-async def arrest(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    chat, user = update.effective_chat, update.effective_user
-    if chat.type == "private":
-        return
-    g = games.get(chat.id)
-    if not g or g.mode != STARGATE:
-        return
-    if g.paused:
-        await update.message.reply_text(T(g.lang, "game_paused"))
-        return
-    if g.phase not in (Phase.PLAYING, Phase.FINAL):
-        await update.message.reply_text(T(g.lang, "round_not_playing"))
-        return
-    problem = _arrest_problem(g, user.id)
-    if problem:
-        await update.message.reply_text(T(g.lang, problem))
-        return
-    await update.message.reply_text(T(g.lang, "arrest_menu", n=g.skip_tries),
-                                    reply_markup=_kb_arrest(g))
-
-
-async def cb_arrest(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+async def cb_investigate(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     cq = update.callback_query
-    g = games.get(cq.message.chat_id)
-    lang = _lang(cq.message.chat_id)
-    if not g or g.mode != STARGATE or g.phase not in (Phase.PLAYING, Phase.FINAL):
-        await cq.answer(T(lang, "arrest_stale"), show_alert=True)
+    chat_id = cq.message.chat_id
+    g = games.get(chat_id)
+    lang = g.lang if g else _lang(chat_id)
+    qid = int(cq.data.split(":")[1])
+    if not g or g.mode != STARGATE or g.phase not in (Phase.PLAYING, Phase.FINAL) \
+            or qid not in g.q_asker:
+        await cq.answer(T(lang, "inv_stale"), show_alert=True)
         return
     if g.paused:
         await cq.answer(T(lang, "game_paused"), show_alert=True)
         return
-    problem = _arrest_problem(g, cq.from_user.id)
-    if problem:
-        await cq.answer(T(lang, problem), show_alert=True)
+    if cq.from_user.id != g.skip:
+        await cq.answer(T(lang, "inv_forbidden"), show_alert=True)
         return
-    target = int(cq.data.split(":")[1])
-    if target not in g.players or target == g.skip:
-        await cq.answer()
+    target = g.q_asker[qid]
+    if target == g.skip:
+        await cq.answer(T(lang, "inv_own"), show_alert=True)
         return
-    await cq.answer(T(lang, "arrest_done"))
-    g.skip_tries -= 1
-    g.skip_used += 1
-    if g.phase == Phase.PLAYING:
-        g.skip_play_used += 1
+    if g.skip_used >= INVESTIGATE_MAX:
+        await cq.answer(T(lang, "inv_none"), show_alert=True)
+        return
+    if not _inv_available(g):
+        await cq.answer(T(lang, "inv_wait", n=max(1, len(g.players) - g.inv_since)),
+                        show_alert=True)
+        return
+    g.skip_used += 1                            # (also counted as a move in the statistics)
+    g.inv_since = 0
+    g.inv_ready = False
+    g.inv_notified = False
+    left = INVESTIGATE_MAX - g.skip_used
     if target == g.patient:
-        try:
-            await cq.edit_message_text(T(g.lang, "arrest_done"))
-        except TelegramError:
-            pass
-        await finish_skip_win(ctx, g)
+        await cq.answer(T(lang, "inv_found"), show_alert=True)
+        if games.get(chat_id) is g:
+            await finish_skip_win(ctx, g)
         return
-    try:
-        await cq.edit_message_text(
-            T(g.lang, "arrest_wrong", name=g.name(target), n=g.skip_tries))
-    except TelegramError:
-        pass
-    if g.phase == Phase.FINAL and g.skip_tries <= 0:
+    await cq.answer(T(lang, "inv_clear", name=g.name(target), n=left), show_alert=True)
+    if g.phase == Phase.FINAL and games.get(chat_id) is g and not _inv_available(g):
         await complete_final(ctx, g)
 
 
@@ -661,7 +669,8 @@ async def clear_pending(ctx, g: Game) -> None:
         try:
             await ctx.bot.edit_message_text(
                 T(g.lang, "question_closed", who=g.name(q.asker), text=q.text),
-                chat_id=g.chat_id, message_id=q.message_id)
+                chat_id=g.chat_id, message_id=q.message_id,
+                reply_markup=_kb_invest(g, q.id) if g.mode == STARGATE else None)
         except TelegramError:
             pass
 
@@ -672,6 +681,25 @@ async def _finish(ctx, g: Game, outcome: str, winners: set[int], text: str,
     db.record_round(g, outcome, winners, caught, winner_team)
     close_game(ctx, g, outcome)
     await ctx.bot.send_message(g.chat_id, text)
+    if g.mode == STARGATE and g.q_msgs:          # remove the 🔎 buttons in the background
+        task = asyncio.create_task(_strip_buttons(ctx, g.chat_id, list(g.q_msgs.values())))
+        g.edit_tasks.add(task)
+        task.add_done_callback(g.edit_tasks.discard)
+
+
+async def _strip_buttons(ctx, chat_id: int, message_ids: list[int]) -> None:
+    for mid in message_ids:
+        for _ in range(3):
+            try:
+                await ctx.bot.edit_message_reply_markup(chat_id=chat_id, message_id=mid,
+                                                        reply_markup=None)
+                break
+            except TelegramError as err:
+                wait = getattr(err, "retry_after", None)
+                if wait is None:
+                    break
+                await asyncio.sleep(float(getattr(wait, "total_seconds", lambda: wait)()) + 0.5)
+        await asyncio.sleep(EDIT_DELAY)
 
 
 def _credit(g: Game, guesser: int) -> None:
@@ -698,7 +726,7 @@ async def finish_dra_win(ctx, g: Game) -> None:
 
 
 async def finish_skip_win(ctx, g: Game) -> None:
-    """Stargate: Agent Skip arrested the right player and wins alone."""
+    """Stargate: Agent Skip investigated a question of K and wins alone."""
     g.final = None
     text = T(g.lang, "skip_win", skip=g.name(g.skip), k=g.name(g.patient),
              ids=identities_text(g))
@@ -726,16 +754,20 @@ async def finish_no_winner(ctx, g: Game) -> None:
 
 async def end_stargate(ctx, g: Game, outcome: str, winners: set[int], text: str,
                        winner_team: str | None) -> None:
-    """The round is over: if Agent Skip still has arrests there are 90 seconds left."""
+    """The round is over. If nobody named the identity and Skip had already used every
+    investigation, Skip wins alone. Otherwise, if Skip can still investigate, he has
+    FINAL_SECONDS to do it."""
     await clear_pending(ctx, g)
-    if g.skip is None or g.skip_tries <= 0:
+    if outcome == "no_winner" and g.skip is not None and g.skip_used >= INVESTIGATE_MAX:
+        outcome, winners = "skip_win", {g.skip}
+        text = T(g.lang, "skip_win_exhausted", skip=g.name(g.skip), ids=identities_text(g))
+    if g.skip is None or not _inv_available(g):
         await _finish(ctx, g, outcome, winners, text + reveal(g), winner_team=winner_team)
         return
     g.final = (outcome, winners, text, winner_team)
     g.phase = Phase.FINAL
     cancel_job(ctx, "inactivity", g.chat_id)
-    await ctx.bot.send_message(g.chat_id, T(g.lang, "final_window", secs=FINAL_SECONDS),
-                               reply_markup=_kb_arrest(g))
+    await ctx.bot.send_message(g.chat_id, T(g.lang, "final_window", secs=FINAL_SECONDS))
     schedule(ctx, final_expired, FINAL_SECONDS, "final", g.chat_id)
 
 
@@ -862,30 +894,10 @@ def summary_text(g: Game) -> str:
     if g.queue:
         lines.append(T(g.lang, "summary_queue", items="; ".join(
             f"{g.name(u)}: {t}" for u, t in g.queue)))
-    if g.mode == ARTICHOKE:                     # in Stargate the moves left would give K away
-        lines.append("")
-        lines.append(T(g.lang, "summary_moves", moves=" · ".join(
-            f"{g.name(u)} {g.moves_left(u)}" for u in g.askers())))
+    lines.append("")
+    lines.append(T(g.lang, "summary_moves", moves=" · ".join(
+        f"{g.name(u)} {g.moves_left(u)}" for u in g.askers())))
     return "\n".join(lines)[:4000]
-
-
-async def moves(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    """/moves: your own moves left (in private in Stargate, so nobody can compare them)."""
-    chat, user = update.effective_chat, update.effective_user
-    g = games.get(chat.id)
-    if not g or g.phase not in (Phase.PLAYING, Phase.VOTING, Phase.FINAL) \
-            or user.id not in g.askers():
-        await update.message.reply_text(T(g.lang if g else db.get_lang(chat.id), "moves_none"))
-        return
-    text = T(g.lang, "moves_own", left=g.moves_left(user.id), total=g.moves)
-    if g.mode == ARTICHOKE:
-        await update.message.reply_text(text)
-        return
-    try:
-        await ctx.bot.send_message(user.id, text)
-        await update.message.reply_text(T(g.lang, "moves_sent", name=g.name(user.id)))
-    except TelegramError:
-        await update.message.reply_text(T(g.lang, "moves_dm_failed", name=g.name(user.id)))
 
 
 async def summary(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
