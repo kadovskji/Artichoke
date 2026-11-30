@@ -62,6 +62,7 @@ COMMANDS = [
     ("try", "Try to name the identity", "Prova a indovinare l'identità"),
     ("arrest", "Stargate: Agent Skip arrests K", "Stargate: l'agente Skip arresta K"),
     ("summary", "Questions and answers so far", "Domande e risposte finora"),
+    ("moves", "Your moves left", "Le tue mosse rimaste"),
     ("rules", "Get the rules in private", "Ricevi le regole in privato"),
     ("stats", "Group statistics", "Statistiche del gruppo"),
     ("mystats", "Your statistics", "Le tue statistiche"),
@@ -133,6 +134,7 @@ def main() -> None:
     command("try", play.try_cmd)
     command("arrest", play.arrest)
     command("summary", play.summary)
+    command("moves", play.moves)
     command("settings", settings.settings)
     command("rules", rules.rules)
     command("stats", stats.stats)

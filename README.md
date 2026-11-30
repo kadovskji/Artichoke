@@ -67,7 +67,7 @@ Besides Whistleblower K and Agent Skip, the researchers are split into teams of 
 | 🧠 **Whistleblower K** | 1 player, **secret** | Hides among the researchers and picks the only identity of the round. K answers every question **in private** (the bot publishes the answer without saying who gave it). To blend in, K also asks questions and makes attempts: K can answer their own questions only with *Don't know*, and K's attempts are always wrong. *Tip:* to avoid being found out right away, K should answer *Don't know* to some valid questions too. K wins with the team that names the identity. |
 | 🕶 **Agent Skip** | 1 player, **known to all** | Find out who Whistleblower K is and arrest them. |
 
-- Everybody (K and Skip too) has the same number of moves, questions and attempts together. In this mode *Don't know* **does cost a move** (*Rephrase* never does), for everyone, so that the moves left shown in `/summary` can't give K away.
+- Everybody (K and Skip too) has the same number of moves, questions and attempts together. *Don't know* and *Rephrase* give the move back, **except on K's own questions**, which always cost a move (K can only answer them with *Don't know* or *Rephrase*). Moves left are **private** in this mode (`/moves`), so that nobody can compare them and spot K; `/summary` doesn't show them.
 - `/summary` doesn't show the teams.
 - **Agent Skip's arrests:** Skip starts with 0 and gains one every time a player guesses wrong (K's wrong attempts count too, max 2 at a time). `/arrest` lets Skip pick the player they think is K. While the round is on Skip can use **only 1** arrest; the other one is for the end of the round. Wrong arrests are public (the arrested player is not K).
 - **End of the round:** the round ends when a team names the identity, when all researchers are out of moves, or after 10 minutes without activity. If Skip still has arrests, Skip has 90 seconds to use them. The result is announced after that, unless Skip finds K.
@@ -117,7 +117,8 @@ The variant is shown in the sign-up message and saved with the round. Nothing el
 | `/asknext <text>` | Queue a question: it is asked as soon as the current one is answered (one per player; alone, it removes yours). It costs a move only when it is asked; if you have none left by then, it is skipped |
 | `/try <name>` | Try to name the identity (Agent Skip: in private chat) |
 | `/arrest` | Stargate, Agent Skip only: arrest the player you think is Whistleblower K |
-| `/summary` | Questions and answers so far, and moves left (no teams shown) |
+| `/summary` | Questions and answers so far, and moves left (Artichoke only; no teams shown) |
+| `/moves` | Your own moves left (in private in Stargate) |
 | `/rules` | Receive the rules in private |
 | `/stats` | Group statistics: top winners, most identities guessed, best player per mode, least caught Dr. A, Dr. A who predicted the most attempts, fastest solve, Skip wins |
 | `/mystats` | Your statistics: wins per mode and per role, most played role, identities guessed, fastest solve, times caught and names predicted as Dr. A (this group, or all groups if used in private) |

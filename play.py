@@ -40,13 +40,13 @@ def identities_text(g: Game) -> str:
 # ---------------------------------------------------------------- /ask
 def _kb_answer(g: Game, q: Question, only_unknown: bool = False) -> InlineKeyboardMarkup:
     unknown = InlineKeyboardButton(T(g.lang, "btn_unknown"), callback_data=f"a:{q.id}:u")
-    if only_unknown:
-        return InlineKeyboardMarkup([[unknown]])
+    rephrase = InlineKeyboardButton(T(g.lang, "btn_rephrase"), callback_data=f"a:{q.id}:r")
+    if only_unknown:                            # K's own question: no yes/no
+        return InlineKeyboardMarkup([[unknown, rephrase]])
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(T(g.lang, "btn_yes"), callback_data=f"a:{q.id}:y"),
          InlineKeyboardButton(T(g.lang, "btn_no"), callback_data=f"a:{q.id}:n")],
-        [unknown,
-         InlineKeyboardButton(T(g.lang, "btn_rephrase"), callback_data=f"a:{q.id}:r")],
+        [unknown, rephrase],
     ])
 
 
@@ -104,7 +104,7 @@ async def ask(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def _post_question(ctx, g: Game, uid: int, text: str) -> None:
     """Publish a question and start waiting for K's answer."""
-    # the move is spent now (Artichoke refunds it on "don't know", Stargate never does)
+    # the move is spent now ("don't know"/"rephrase" give it back, except on K's own questions)
     g.moves_used[uid] = g.moves_used.get(uid, 0) + 1
     g.counter += 1
     q = Question(g.counter, uid, text)
@@ -120,8 +120,7 @@ async def _post_question(ctx, g: Game, uid: int, text: str) -> None:
         # Stargate: K is secret, so K answers in private and the bot publishes the answer
         msg = await ctx.bot.send_message(
             g.chat_id,
-            T(g.lang, "question_msg_s", who=g.name(uid), used=g.moves_used[uid],
-              limit=g.moves, text=text))
+            T(g.lang, "question_msg_s", who=g.name(uid), text=text))
         q.message_id = msg.message_id
         own = uid == g.patient
         copy = await ctx.bot.send_message(
@@ -198,14 +197,15 @@ async def cb_answer(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if g.paused:
         await cq.answer(T(lang, "game_paused"), show_alert=True)
         return
-    if g.mode == STARGATE and pend.asker == g.patient and ans != "u":
+    if g.mode == STARGATE and pend.asker == g.patient and ans not in ("u", "r"):
         await cq.answer(T(lang, "answer_own_only"), show_alert=True)
         return
 
     cancel_job(ctx, "answer", g.chat_id)
     g.pending = None
-    if ans == "r" or (ans == "u" and g.mode == ARTICHOKE):
-        g.moves_used[pend.asker] -= 1           # "rephrase" is always free; "don't know" only in Artichoke
+    if ans in ("u", "r") and pend.asker != g.patient:
+        g.moves_used[pend.asker] -= 1           # "don't know"/"rephrase" give the move back,
+                                                # except on K's own questions (always paid)
     g.log.append({"no": g.identity_no, "who": g.name(pend.asker), "kind": "ask",
                   "text": pend.text, "res": ans, "msg": pend.message_id})
     await cq.answer()
@@ -287,8 +287,11 @@ async def try_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await _count_prediction(g, text)
         if games.get(chat.id) is not g or g.phase != Phase.PLAYING or g.identity_no != no:
             return
-    await update.message.reply_text(T(
-        g.lang, "try_wrong", who=g.name(user.id), text=text, left=g.moves_left(user.id)))
+    if g.mode == ARTICHOKE:
+        await update.message.reply_text(T(
+            g.lang, "try_wrong", who=g.name(user.id), text=text, left=g.moves_left(user.id)))
+    else:                                       # moves left are private in Stargate
+        await update.message.reply_text(T(g.lang, "try_wrong_s", who=g.name(user.id), text=text))
     # Every wrong attempt (K's too, so K can't be told apart) gives Agent Skip an arrest
     if g.skip is not None and role in (RESEARCHER, PATIENT):
         if g.skip_tries < SKIP_MAX_TRIES:
@@ -859,10 +862,30 @@ def summary_text(g: Game) -> str:
     if g.queue:
         lines.append(T(g.lang, "summary_queue", items="; ".join(
             f"{g.name(u)}: {t}" for u, t in g.queue)))
-    lines.append("")
-    lines.append(T(g.lang, "summary_moves", moves=" · ".join(
-        f"{g.name(u)} {g.moves_left(u)}" for u in g.askers())))
+    if g.mode == ARTICHOKE:                     # in Stargate the moves left would give K away
+        lines.append("")
+        lines.append(T(g.lang, "summary_moves", moves=" · ".join(
+            f"{g.name(u)} {g.moves_left(u)}" for u in g.askers())))
     return "\n".join(lines)[:4000]
+
+
+async def moves(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """/moves: your own moves left (in private in Stargate, so nobody can compare them)."""
+    chat, user = update.effective_chat, update.effective_user
+    g = games.get(chat.id)
+    if not g or g.phase not in (Phase.PLAYING, Phase.VOTING, Phase.FINAL) \
+            or user.id not in g.askers():
+        await update.message.reply_text(T(g.lang if g else db.get_lang(chat.id), "moves_none"))
+        return
+    text = T(g.lang, "moves_own", left=g.moves_left(user.id), total=g.moves)
+    if g.mode == ARTICHOKE:
+        await update.message.reply_text(text)
+        return
+    try:
+        await ctx.bot.send_message(user.id, text)
+        await update.message.reply_text(T(g.lang, "moves_sent", name=g.name(user.id)))
+    except TelegramError:
+        await update.message.reply_text(T(g.lang, "moves_dm_failed", name=g.name(user.id)))
 
 
 async def summary(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
