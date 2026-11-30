@@ -24,7 +24,7 @@ Computed automatically from the number of players (group admins can let the roun
 
 | Role | Who | Goal |
 |:---:|:---:|:---:|
-| 🧠 **Patient K** | 1 player | Secretly picks the identity and answers the questions in public (Yes / No / Don't know) within 5 minutes each. Wins with the first researcher who guesses. |
+| 🧠 **Patient K** | 1 player | Secretly picks the identity and answers the questions in public (Yes / No / Don't know / Rephrase) within 5 minutes each. Wins with the first researcher who guesses. |
 | 🔬 **Researchers** | everyone else | Find K's identity. The first to guess wins with K; the other researchers lose. |
 | 🧑‍🔬 **Dr. A** | 1 player, only with 5+ players | Knows the identity and must stay undercover: pretends to investigate and misleads the others (his attempts can never win). Writes his *predictions* (see below). Present in 50% of the rounds with 5+ players by default (never / 30% / 50% / 70% / always in `/settings`). |
 
@@ -67,7 +67,7 @@ Besides Whistleblower K and Agent Skip, the researchers are split into teams of 
 | 🧠 **Whistleblower K** | 1 player, **secret** | Hides among the researchers and picks the only identity of the round. K answers every question **in private** (the bot publishes the answer without saying who gave it). To blend in, K also asks questions and makes attempts: K can answer their own questions only with *Don't know*, and K's attempts are always wrong. *Tip:* to avoid being found out right away, K should answer *Don't know* to some valid questions too. K wins with the team that names the identity. |
 | 🕶 **Agent Skip** | 1 player, **known to all** | Find out who Whistleblower K is and arrest them. |
 
-- Everybody (K and Skip too) has the same number of moves, questions and attempts together. In this mode *Don't know* **does cost a move**, for everyone, so that the moves left shown in `/summary` can't give K away.
+- Everybody (K and Skip too) has the same number of moves, questions and attempts together. In this mode *Don't know* **does cost a move** (*Rephrase* never does), for everyone, so that the moves left shown in `/summary` can't give K away.
 - `/summary` doesn't show the teams.
 - **Agent Skip's arrests:** Skip starts with 0 and gains one every time a player guesses wrong (K's wrong attempts count too, max 2 at a time). `/arrest` lets Skip pick the player they think is K. While the round is on Skip can use **only 1** arrest; the other one is for the end of the round. Wrong arrests are public (the arrested player is not K).
 - **End of the round:** the round ends when a team names the identity, when all researchers are out of moves, or after 10 minutes without activity. If Skip still has arrests, Skip has 90 seconds to use them. The result is announced after that, unless Skip finds K.
@@ -95,7 +95,7 @@ The variant is shown in the sign-up message and saved with the round. Nothing el
 
 ## Common rules
 
-- *Don't know* answers don't cost the asker a move; a wrong attempt costs a move. Attempts are matched ignoring case, spaces, accents and punctuation, and through Wikipedia redirects (so "Dante" matches "Dante Alighieri").
+- *Don't know* and *Rephrase* (an invitation to ask the question differently) don't cost the asker a move; a wrong attempt costs a move. Attempts are matched ignoring case, spaces, accents and punctuation, and through Wikipedia redirects (so "Dante" matches "Dante Alighieri").
 - Identities are validated on Wikipedia and Wikidata: places, events, works, groups and real animals are refused, and so are disambiguation pages. Write the name as it appears on Wikipedia.
 - If the bot is a group admin with the *Delete messages* permission, it removes messages that reveal the identity.
 - **Notification for the next round**: `/nextgame` asks the bot to message you in private when the next round is created in the group and its sign-ups open (valid for 24 hours, even while another round is running). It does **not** sign you up: you still have to `/join`. Sending `/nextgame` again cancels it.

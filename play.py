@@ -42,11 +42,12 @@ def _kb_answer(g: Game, q: Question, only_unknown: bool = False) -> InlineKeyboa
     unknown = InlineKeyboardButton(T(g.lang, "btn_unknown"), callback_data=f"a:{q.id}:u")
     if only_unknown:
         return InlineKeyboardMarkup([[unknown]])
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton(T(g.lang, "btn_yes"), callback_data=f"a:{q.id}:y"),
-        InlineKeyboardButton(T(g.lang, "btn_no"), callback_data=f"a:{q.id}:n"),
-        unknown,
-    ]])
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(T(g.lang, "btn_yes"), callback_data=f"a:{q.id}:y"),
+         InlineKeyboardButton(T(g.lang, "btn_no"), callback_data=f"a:{q.id}:n")],
+        [unknown,
+         InlineKeyboardButton(T(g.lang, "btn_rephrase"), callback_data=f"a:{q.id}:r")],
+    ])
 
 
 def _can_ask(g: Game, role: str | None) -> bool:
@@ -203,8 +204,8 @@ async def cb_answer(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
     cancel_job(ctx, "answer", g.chat_id)
     g.pending = None
-    if ans == "u" and g.mode == ARTICHOKE:
-        g.moves_used[pend.asker] -= 1           # only in Artichoke "don't know" is free
+    if ans == "r" or (ans == "u" and g.mode == ARTICHOKE):
+        g.moves_used[pend.asker] -= 1           # "rephrase" is always free; "don't know" only in Artichoke
     g.log.append({"no": g.identity_no, "who": g.name(pend.asker), "kind": "ask",
                   "text": pend.text, "res": ans, "msg": pend.message_id})
     await cq.answer()
